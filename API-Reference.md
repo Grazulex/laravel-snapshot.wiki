@@ -1,0 +1,575 @@
+# API Reference
+
+This document provides a comprehensive reference for all Laravel Snapshot classes and methods.
+
+## Core Classes
+
+### Snapshot
+
+The main static class for creating, loading, and comparing snapshots.
+
+#### Methods
+
+##### `save($model, string $label = null): array`
+
+Create a manual snapshot with a given label.
+
+**Parameters:**
+- `$model` - The model, array, object, or primitive to snapshot
+- `$label` - Unique label for the snapshot (optional, auto-generated if null)
+
+**Returns:** Array containing the saved snapshot data
+
+**Example:**
+```php
+$snapshot = Snapshot::save($user, 'user-before-update');
+$autoLabeled = Snapshot::save($user); // Auto-generates label
+```
+
+##### `auto($model, string $eventType): array`
+
+Create an automatic snapshot triggered by model events.
+
+**Parameters:**
+- `$model` - The model instance
+- `$eventType` - Event type ('created', 'updated', 'deleted')
+
+**Returns:** Array containing the saved snapshot data
+
+**Example:**
+```php
+$snapshot = Snapshot::auto($user, 'updated');
+```
+
+##### `load(string $label): ?array`
+
+Load a snapshot by its label.
+
+**Parameters:**
+- `$label` - The snapshot label
+
+**Returns:** Snapshot data array or null if not found
+
+**Example:**
+```php
+$snapshot = Snapshot::load('user-before-update');
+if ($snapshot) {
+    echo $snapshot['model_type']; // "App\Models\User"
+    echo $snapshot['data']['attributes']['name']; // User's name
+}
+```
+
+##### `diff(string $labelA, string $labelB): array`
+
+Compare two snapshots and return differences.
+
+**Parameters:**
+- `$labelA` - First snapshot label
+- `$labelB` - Second snapshot label
+
+**Returns:** Array with 'added', 'modified', 'removed' keys
+
+**Example:**
+```php
+$diff = Snapshot::diff('user-before', 'user-after');
+/*
+[
+    'modified' => [
+        'name' => ['from' => 'Old Name', 'to' => 'New Name']
+    ],
+    'added' => [
+        'phone' => '+1234567890'
+    ],
+    'removed' => [
+        'old_field' => 'old_value'
+    ]
+]
+*/
+```
+
+**Throws:** `InvalidArgumentException` if snapshot not found
+
+##### `list(): array`
+
+List all available snapshots.
+
+**Returns:** Array of snapshot data indexed by label
+
+**Example:**
+```php
+$snapshots = Snapshot::list();
+foreach ($snapshots as $label => $data) {
+    echo "{$label}: {$data['created_at']}\n";
+}
+```
+
+##### `delete(string $label): bool`
+
+Delete a snapshot by label.
+
+**Parameters:**
+- `$label` - The snapshot label to delete
+
+**Returns:** True if deleted successfully, false otherwise
+
+**Example:**
+```php
+$deleted = Snapshot::delete('old-snapshot');
+```
+
+##### `clear(string $modelType = null): int`
+
+Delete multiple snapshots with optional filtering.
+
+**Parameters:**
+- `$modelType` - Optional model class to filter by
+
+**Returns:** Number of snapshots deleted
+
+**Example:**
+```php
+$deletedCount = Snapshot::clear(); // Delete all
+$userDeleted = Snapshot::clear('App\Models\User'); // Delete User snapshots only
+```
+
+##### `exists(string $label): bool`
+
+Check if a snapshot exists.
+
+**Parameters:**
+- `$label` - The snapshot label
+
+**Returns:** True if snapshot exists, false otherwise
+
+**Example:**
+```php
+if (Snapshot::exists('important-snapshot')) {
+    $data = Snapshot::load('important-snapshot');
+}
+```
+
+##### `setStorage(SnapshotStorage $storage): void`
+
+Change the storage backend.
+
+**Parameters:**
+- `$storage` - Storage implementation
+
+**Example:**
+```php
+use Grazulex\LaravelSnapshot\Storage\ArrayStorage;
+Snapshot::setStorage(new ArrayStorage());
+```
+
+##### `getStorage(): SnapshotStorage`
+
+Get the current storage backend.
+
+**Returns:** Current storage implementation
+
+##### `stats($model = null): StatsBuilder`
+
+Get statistics builder for snapshots.
+
+**Parameters:**
+- `$model` - Optional model instance to filter statistics
+
+**Returns:** Statistics builder instance
+
+**Example:**
+```php
+$globalStats = Snapshot::stats()->get();
+$userStats = Snapshot::stats($user)->changeFrequency()->get();
+```
+
+## HasSnapshots Trait
+
+Add this trait to Eloquent models to enable snapshot functionality.
+
+#### Methods
+
+##### `snapshot(string $label = null): array`
+
+Create a snapshot of this model instance.
+
+**Parameters:**
+- `$label` - Optional custom label
+
+**Returns:** Snapshot data array
+
+**Example:**
+```php
+class User extends Model
+{
+    use HasSnapshots;
+}
+
+$user = User::find(1);
+$snapshot = $user->snapshot('user-backup');
+```
+
+##### `snapshots(): HasMany`
+
+Get all snapshots for this model.
+
+**Returns:** Eloquent HasMany relationship
+
+**Example:**
+```php
+$user = User::find(1);
+$allSnapshots = $user->snapshots;
+$recentSnapshots = $user->snapshots()->limit(10)->get();
+```
+
+##### `getSnapshotTimeline(int $limit = null): Collection`
+
+Get chronological timeline of snapshots.
+
+**Parameters:**
+- `$limit` - Optional limit on number of entries
+
+**Returns:** Collection of timeline entries
+
+**Example:**
+```php
+$timeline = $user->getSnapshotTimeline(20);
+foreach ($timeline as $entry) {
+    echo "Change at {$entry['created_at']}: {$entry['event_type']}\n";
+}
+```
+
+##### `getHistoryReport(string $format = 'html', array $options = []): string`
+
+Generate history report in specified format.
+
+**Parameters:**
+- `$format` - Report format ('html', 'json', 'csv')
+- `$options` - Additional options for report generation
+
+**Returns:** Report content as string
+
+**Example:**
+```php
+$htmlReport = $user->getHistoryReport('html');
+$jsonReport = $user->getHistoryReport('json', ['limit' => 50]);
+```
+
+##### `compareWithSnapshot(int $snapshotId): array`
+
+Compare current model state with a specific snapshot.
+
+**Parameters:**
+- `$snapshotId` - ID of snapshot to compare with
+
+**Returns:** Diff array with changes
+
+**Example:**
+```php
+$latestSnapshot = $user->snapshots()->first();
+$diff = $user->compareWithSnapshot($latestSnapshot->id);
+```
+
+##### `restoreFromSnapshot(int $snapshotId): bool`
+
+Restore model to the state from a specific snapshot.
+
+**Parameters:**
+- `$snapshotId` - ID of snapshot to restore from
+
+**Returns:** True if restoration successful
+
+**Example:**
+```php
+$success = $user->restoreFromSnapshot($snapshotId);
+```
+
+#### Configuration Methods
+
+##### `shouldCreateSnapshot(string $event): bool`
+
+Determine if a snapshot should be created for the given event.
+
+**Parameters:**
+- `$event` - Event type ('created', 'updated', 'deleted')
+
+**Returns:** True if snapshot should be created
+
+**Example:**
+```php
+public function shouldCreateSnapshot(string $event): bool
+{
+    // Only snapshot meaningful changes
+    if ($event === 'updated') {
+        return $this->isDirty(['name', 'email', 'status']);
+    }
+    return true;
+}
+```
+
+##### `toSnapshotArray(): array`
+
+Customize how the model is serialized for snapshots.
+
+**Returns:** Array representation for snapshot
+
+**Example:**
+```php
+public function toSnapshotArray(): array
+{
+    return [
+        'id' => $this->id,
+        'name' => $this->name,
+        'email' => $this->email,
+        // Custom computed fields
+        'full_name' => $this->getFullNameAttribute(),
+    ];
+}
+```
+
+##### `getSnapshotExcludeFields(): array`
+
+Get fields to exclude from snapshots.
+
+**Returns:** Array of field names to exclude
+
+**Example:**
+```php
+public function getSnapshotExcludeFields(): array
+{
+    return ['password', 'remember_token', 'internal_notes'];
+}
+```
+
+## Storage Contracts
+
+### SnapshotStorage Interface
+
+All storage backends implement this interface.
+
+#### Methods
+
+##### `save(string $label, array $data): bool`
+
+Save snapshot data with given label.
+
+##### `load(string $label): ?array`
+
+Load snapshot data by label.
+
+##### `delete(string $label): bool`
+
+Delete snapshot by label.
+
+##### `list(): array`
+
+List all snapshots.
+
+##### `exists(string $label): bool`
+
+Check if snapshot exists.
+
+## Built-in Storage Classes
+
+### DatabaseStorage
+
+Default storage using database table.
+
+```php
+use Grazulex\LaravelSnapshot\Storage\DatabaseStorage;
+
+$storage = new DatabaseStorage('custom_snapshots_table');
+Snapshot::setStorage($storage);
+```
+
+### FileStorage
+
+File-based storage using JSON files.
+
+```php
+use Grazulex\LaravelSnapshot\Storage\FileStorage;
+
+$storage = new FileStorage('/path/to/snapshots');
+Snapshot::setStorage($storage);
+```
+
+### ArrayStorage
+
+In-memory storage for testing.
+
+```php
+use Grazulex\LaravelSnapshot\Storage\ArrayStorage;
+
+$storage = new ArrayStorage();
+Snapshot::setStorage($storage);
+```
+
+## Statistics Builder
+
+### StatsBuilder
+
+Build and execute statistics queries.
+
+#### Methods
+
+##### `counters(): self`
+
+Include basic counters in statistics.
+
+##### `changeFrequency(): self`
+
+Include change frequency analysis.
+
+##### `mostChangedFields(): self`
+
+Include most changed fields analysis.
+
+##### `global(): self`
+
+Get global statistics across all models.
+
+##### `performance(): self`
+
+Include performance metrics.
+
+##### `storage(): self`
+
+Include storage usage metrics.
+
+##### `get(): array`
+
+Execute the statistics query and return results.
+
+**Example:**
+```php
+$stats = Snapshot::stats($user)
+    ->counters()
+    ->changeFrequency()
+    ->mostChangedFields()
+    ->get();
+```
+
+## Events
+
+Laravel Snapshot dispatches several events:
+
+### SnapshotCreated
+
+Fired when a snapshot is created.
+
+**Properties:**
+- `$label` - Snapshot label
+- `$modelType` - Model class name
+- `$modelId` - Model ID
+- `$eventType` - Event type that triggered snapshot
+
+### SnapshotDeleted
+
+Fired when a snapshot is deleted.
+
+**Properties:**
+- `$label` - Deleted snapshot label
+
+### SnapshotRestored
+
+Fired when a model is restored from snapshot.
+
+**Properties:**
+- `$model` - Restored model instance
+- `$snapshotId` - Source snapshot ID
+
+## Exceptions
+
+### SnapshotNotFoundException
+
+Thrown when trying to load a non-existent snapshot.
+
+### StorageException
+
+Thrown when storage operations fail.
+
+### SerializationException
+
+Thrown when model serialization fails.
+
+## Helper Functions
+
+### snapshot()
+
+Global helper function for creating snapshots.
+
+```php
+// Equivalent to Snapshot::save()
+$snapshot = snapshot($user, 'backup');
+```
+
+### snapshot_diff()
+
+Global helper for comparing snapshots.
+
+```php
+// Equivalent to Snapshot::diff()
+$diff = snapshot_diff('before', 'after');
+```
+
+## Configuration Reference
+
+### Complete Configuration
+
+```php
+return [
+    'default' => 'database',
+    
+    'drivers' => [
+        'database' => [
+            'driver' => 'database',
+            'table' => 'snapshots',
+        ],
+        'file' => [
+            'driver' => 'file',
+            'path' => storage_path('snapshots'),
+        ],
+        'array' => [
+            'driver' => 'array',
+        ],
+    ],
+    
+    'serialization' => [
+        'include_hidden' => false,
+        'include_timestamps' => true,
+        'include_relationships' => true,
+        'max_relationship_depth' => 3,
+    ],
+    
+    'automatic' => [
+        'enabled' => false,
+        'events' => ['created', 'updated', 'deleted'],
+        'exclude_fields' => ['updated_at', 'created_at'],
+        'models' => [],
+    ],
+    
+    'retention' => [
+        'enabled' => false,
+        'days' => 30,
+        'auto_cleanup' => false,
+    ],
+    
+    'reports' => [
+        'enabled' => true,
+        'formats' => ['html', 'json', 'csv'],
+        'template' => 'default',
+        'max_timeline_entries' => 100,
+    ],
+];
+```
+
+## Version Information
+
+- **Package Version**: Check `composer.json` for current version
+- **Laravel Compatibility**: ^12.19
+- **PHP Compatibility**: ^8.3
+
+## Next Steps
+
+- [See practical examples](Examples)
+- [Learn about troubleshooting](Troubleshooting)
+- [Explore advanced usage](Advanced-Usage)
