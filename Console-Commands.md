@@ -197,6 +197,46 @@ php artisan snapshot:clear --model="App\Models\User" --confirm
 php artisan snapshot:clear --older-than=7 --dry-run
 ```
 
+### `snapshot:prune`
+
+Apply the configured retention policy: delete database snapshots older than `snapshot.retention.days`. It never asks for confirmation, so you can schedule it.
+
+#### Signature
+```bash
+php artisan snapshot:prune {--days=} {--model=} {--dry-run}
+```
+
+#### Options
+- `--days` - Override the configured retention period (positive number of days)
+- `--model` - Only prune snapshots of this model class
+- `--dry-run` - Show how many snapshots would be deleted without deleting them
+
+#### Behavior
+- If `snapshot.retention.enabled` is `false` and `--days` is not given, nothing is deleted.
+- An invalid retention period (zero, negative or non-numeric) makes the command fail with exit code `1`.
+
+#### Examples
+
+```bash
+# Apply the configured retention
+php artisan snapshot:prune
+
+# Preview what would be deleted
+php artisan snapshot:prune --dry-run
+
+# Keep only the last 7 days of User snapshots
+php artisan snapshot:prune --days=7 --model="App\Models\User"
+```
+
+#### Scheduling
+
+```php
+// routes/console.php
+use Illuminate\Support\Facades\Schedule;
+
+Schedule::command('snapshot:prune')->daily();
+```
+
 ## Advanced Usage
 
 ### Chaining Commands

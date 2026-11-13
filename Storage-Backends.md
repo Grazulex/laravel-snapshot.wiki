@@ -354,6 +354,8 @@ protected function setUp(): void
 ],
 ```
 
+The retention settings are applied by the `snapshot:prune` command, which you need to schedule (for example `Schedule::command('snapshot:prune')->daily();`). It only prunes the database backend's `snapshots` table. Snapshots stored with the `file` or `array` drivers are not affected. See [Configuration](Configuration#retention-configuration).
+
 ## Migration Between Storage Backends
 
 ### Export from Database

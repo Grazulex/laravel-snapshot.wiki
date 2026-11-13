@@ -200,9 +200,58 @@ $stats = Snapshot::stats($user)->get();
 */
 ```
 
+### Most Changed Fields
+
+Find which fields change most often:
+
+```php
+$stats = Snapshot::stats($user)
+    ->mostChangedFields()
+    ->get();
+
+/*
+[
+    'most_changed_fields' => [
+        'status' => 8,    // Status changed in 8 snapshots
+        'name' => 5,      // Name changed in 5 snapshots
+        'email' => 3,     // Email changed in 3 snapshots
+        'role' => 1       // Role changed in 1 snapshot
+    ]
+]
+*/
+```
+
+The result maps field names to change counts. It is sorted by count, highest first, and limited to the top 10 fields.
+
+#### How changes are tracked
+
+Each time an Eloquent model snapshot is created (manual, automatic or scheduled), the package compares the new attributes with the previous snapshot of the same model instance. The names of fields that were added, modified or removed are stored in the snapshot's `metadata['changed_fields']`:
+
+```php
+$snapshot = $user->snapshots()->first();
+
+$snapshot->metadata;
+/*
+[
+    'created_by' => 1,
+    'ip_address' => '127.0.0.1',
+    'user_agent' => 'Mozilla/5.0 ...',
+    'changed_fields' => ['name', 'email'],
+]
+*/
+```
+
+Notes:
+
+- The first snapshot of a model has no earlier snapshot to compare with, so its `changed_fields` is an empty list.
+- Fields listed in `snapshot.automatic.exclude_fields` (by default `created_at`, `updated_at`, `password` and `remember_token`) are not stored in snapshots, so they never appear in `changed_fields`.
+- Encrypted fields are compared on their decrypted values, so they are only listed when they really changed. Masked fields always hold the same mask and are never listed.
+- `ip_address` and `user_agent` are `null` when `snapshot.metadata.capture_ip_address` or `snapshot.metadata.capture_user_agent` is `false`.
+- Snapshots created before this feature existed have no `changed_fields` entry and are ignored by `mostChangedFields()`.
+
 ### Change Frequency Analysis
 
-Analyze how frequently different fields change:
+Analyze how often snapshots are taken over time:
 
 ```php
 $stats = Snapshot::stats($user)
@@ -211,15 +260,9 @@ $stats = Snapshot::stats($user)
 
 /*
 [
-    'change_frequency' => [
-        'name' => 5,      // Name changed 5 times
-        'email' => 3,     // Email changed 3 times
-        'status' => 8,    // Status changed 8 times
-        'role' => 1       // Role changed 1 time
-    ],
-    'most_changed_fields' => [
-        'status', 'name', 'email', 'role'
-    ],
+    'changes_by_day' => ['2024-07-19' => 4, ...],
+    'changes_by_week' => ['2024-29' => 12, ...],
+    'changes_by_month' => ['2024-07' => 30, ...],
     'average_changes_per_day' => 2.3
 ]
 */
@@ -434,7 +477,7 @@ $report = $user->getHistoryReport('html', ['template' => 'admin']);
         <h3>Statistics</h3>
         <ul>
             <li>Total Snapshots: {{ $statistics['total_snapshots'] }}</li>
-            <li>Most Changed Fields: {{ implode(', ', $statistics['most_changed_fields']) }}</li>
+            <li>Most Changed Fields: {{ implode(', ', array_keys($statistics['most_changed_fields'])) }}</li>
         </ul>
     </div>
     

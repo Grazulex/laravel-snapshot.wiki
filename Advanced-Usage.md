@@ -615,54 +615,92 @@ class SnapshotWebhookService
 
 ## Security & Compliance
 
-### Field Encryption
+### Sensitive Fields: Encryption and Masking
+
+Besides removing fields with `automatic.exclude_fields`, you can keep a field in snapshots but protect it:
+
+- **Encrypted fields** are stored encrypted with the application key (`APP_KEY`, through Laravel's encrypter) and decrypted when the model is restored.
+- **Masked fields** are replaced by a fixed mask value (`********` by default). The real value is never stored, so a restore leaves the current value unchanged.
+
+Declare them on the model (the model must use `HasSnapshots`):
 
 ```php
-class EncryptedSnapshotStorage implements SnapshotStorage
+use Grazulex\LaravelSnapshot\Traits\HasSnapshots;
+
+class Customer extends Model
 {
-    protected $baseStorage;
-    protected $encrypter;
-    
-    public function __construct(SnapshotStorage $baseStorage)
-    {
-        $this->baseStorage = $baseStorage;
-        $this->encrypter = app('encrypter');
-    }
-    
-    public function save(string $label, array $data): bool
-    {
-        // Encrypt sensitive data before storage
-        $encryptedData = $this->encryptSensitiveFields($data);
-        return $this->baseStorage->save($label, $encryptedData);
-    }
-    
-    public function load(string $label): ?array
-    {
-        $data = $this->baseStorage->load($label);
-        
-        if (!$data) {
-            return null;
-        }
-        
-        // Decrypt sensitive data after loading
-        return $this->decryptSensitiveFields($data);
-    }
-    
-    protected function encryptSensitiveFields(array $data): array
-    {
-        $sensitiveFields = config('snapshot.encrypted_fields', []);
-        
-        return $this->processFields($data, $sensitiveFields, 'encrypt');
-    }
-    
-    protected function decryptSensitiveFields(array $data): array
-    {
-        $sensitiveFields = config('snapshot.encrypted_fields', []);
-        
-        return $this->processFields($data, $sensitiveFields, 'decrypt');
-    }
+    use HasSnapshots;
+
+    protected $snapshotEncrypted = ['phone', 'birth_date'];
+
+    protected $snapshotMasked = ['national_id'];
 }
 ```
+
+You can also override `getSnapshotEncryptedFields()` and `getSnapshotMaskedFields()` for dynamic rules, or declare the fields in `config/snapshot.php`, which also works for models that do not use the trait:
+
+```php
+'sensitive' => [
+    'mask' => '********',
+    'models' => [
+        App\Models\Customer::class => [
+            'encrypt' => ['phone', 'birth_date'],
+            'mask' => ['national_id'],
+        ],
+    ],
+],
+```
+
+Fields from the configuration and from the model are merged. A field declared both as encrypted and masked is masked. Excluded fields are removed first.
+
+The protection applies to both `attributes` and `original` in the stored data, and the snapshot records which fields were processed:
+
+```php
+[
+    'class' => 'App\Models\Customer',
+    'attributes' => [
+        'id' => 12,
+        'phone' => 'eyJpdiI6...',        // ciphertext
+        'national_id' => '********',     // mask
+        // ...
+    ],
+    'original' => [/* same treatment */],
+    'encrypted' => ['phone'],
+    'masked' => ['national_id'],
+    // ...
+]
+```
+
+How the package reads protected snapshots:
+
+| Operation | Encrypted fields | Masked fields |
+|-----------|------------------|---------------|
+| `restoreFromSnapshot()` / `snapshot:restore` | Decrypted and restored | Skipped, current value kept |
+| `Snapshot::diff()` / `compareWithSnapshot()` | Compared (and returned) decrypted | Compared as the mask |
+| `changed_fields` metadata | Compared decrypted | Never reported as changed |
+| `Snapshot::load()`, timelines, reports | Returned as stored (ciphertext) | Returned as the mask |
+| `snapshot:restore` preview table | Shown as `[encrypted]` | Not shown |
+
+Use `Snapshot::decryptSnapshot($data)` to read a stored snapshot with its encrypted fields decrypted, and `Snapshot::restorableAttributes($data)` to get the attributes a restore would write.
+
+> Encrypted values depend on `APP_KEY`. After a key rotation, old values cannot be decrypted: `restoreFromSnapshot()` throws `Illuminate\Contracts\Encryption\DecryptException` (the `snapshot:restore` command reports an error), while diffs keep the stored ciphertext. Keep previous keys in `APP_PREVIOUS_KEYS` to stay able to decrypt them.
+
+### Hidden Attributes
+
+By default snapshots use `toArray()`, so attributes listed in the model's `$hidden` are not stored in `attributes`. Set `serialization.include_hidden` to `true` to include them; combine it with `$snapshotEncrypted` to keep such fields protected. Fields in `automatic.exclude_fields` are still removed.
+
+### Request Metadata (GDPR)
+
+Every snapshot stored in the database records the user ID, IP address and user agent in its `metadata`. Disable the IP address and user agent capture when you must not store this personal data:
+
+```php
+'metadata' => [
+    'capture_ip_address' => false,
+    'capture_user_agent' => false,
+],
+```
+
+The `ip_address` and `user_agent` keys are then stored as `null`.
 
 ### Access Control
 

@@ -182,6 +182,25 @@ $globalStats = Snapshot::stats()->get();
 $userStats = Snapshot::stats($user)->changeFrequency()->get();
 ```
 
+##### `decryptSnapshot(array $data): array`
+
+Return a copy of serialized snapshot data with its encrypted fields decrypted (in both `attributes` and `original`). Masked fields keep their mask value. A value that cannot be decrypted, for example after an application key rotation, is left as stored. See [Sensitive Fields](Advanced-Usage#sensitive-fields-encryption-and-masking).
+
+**Example:**
+```php
+$snapshot = Snapshot::load('user-backup');
+$readable = Snapshot::decryptSnapshot($snapshot);
+```
+
+##### `restorableAttributes(array $data): array`
+
+Return the attributes of serialized snapshot data that can be written back to a model: encrypted fields are decrypted and masked fields are left out. Throws `Illuminate\Contracts\Encryption\DecryptException` when an encrypted field cannot be decrypted.
+
+**Example:**
+```php
+$user->fill(Snapshot::restorableAttributes($snapshot->data));
+```
+
 ## HasSnapshots Trait
 
 Add this trait to Eloquent models to enable snapshot functionality.
@@ -271,7 +290,7 @@ $diff = $user->compareWithSnapshot($latestSnapshot->id);
 
 ##### `restoreFromSnapshot(int $snapshotId): bool`
 
-Restore model to the state from a specific snapshot.
+Restore model to the state from a specific snapshot. Encrypted fields are decrypted before being written back; masked fields are skipped and keep their current value.
 
 **Parameters:**
 - `$snapshotId` - ID of snapshot to restore from
@@ -337,6 +356,26 @@ Get fields to exclude from snapshots.
 public function getSnapshotExcludeFields(): array
 {
     return ['password', 'remember_token', 'internal_notes'];
+}
+```
+
+##### `getSnapshotEncryptedFields(): array`
+
+Fields stored encrypted in this model's snapshots. By default it returns the model's `$snapshotEncrypted` property (or an empty array). Override it for dynamic rules.
+
+##### `getSnapshotMaskedFields(): array`
+
+Fields replaced by the mask value in this model's snapshots. By default it returns the model's `$snapshotMasked` property (or an empty array). Override it for dynamic rules.
+
+**Example:**
+```php
+class User extends Model
+{
+    use HasSnapshots;
+
+    protected $snapshotEncrypted = ['phone', 'birth_date'];
+
+    protected $snapshotMasked = ['national_id'];
 }
 ```
 
@@ -421,7 +460,9 @@ Include change frequency analysis.
 
 ##### `mostChangedFields(): self`
 
-Include most changed fields analysis.
+Include most changed fields analysis. Adds a `most_changed_fields` key that maps field names to the number of snapshots in which they changed. The top 10 fields are returned, highest count first.
+
+Changes are taken from each snapshot's `metadata['changed_fields']`. This list is filled in automatically when a snapshot of an Eloquent model is created, by comparing its attributes with the previous snapshot of the same model instance. The first snapshot of a model has an empty list.
 
 ##### `global(): self`
 
@@ -538,6 +579,16 @@ return [
         'include_timestamps' => true,
         'include_relationships' => true,
         'max_relationship_depth' => 3,
+    ],
+
+    'sensitive' => [
+        'mask' => '********',
+        'models' => [],
+    ],
+
+    'metadata' => [
+        'capture_ip_address' => true,
+        'capture_user_agent' => true,
     ],
     
     'automatic' => [

@@ -71,7 +71,7 @@ Control how models are serialized:
 ### Examples:
 
 ```php
-// Include hidden fields (e.g., password hashes)
+// Include attributes listed in the model's $hidden (exclude_fields still applies)
 'include_hidden' => true,
 
 // Exclude timestamps to focus on business data
@@ -87,21 +87,34 @@ Manage snapshot lifecycle:
 
 ```php
 'retention' => [
-    'enabled' => true,        // Enable automatic cleanup
-    'days' => 30,            // Keep snapshots for 30 days
-    'auto_cleanup' => true,   // Run cleanup automatically
+    'enabled' => true,        // Allow snapshot:prune to delete old snapshots
+    'days' => 30,             // Keep snapshots for 30 days
+    'auto_cleanup' => true,   // Not used yet: schedule snapshot:prune yourself (see below)
 ],
 ```
 
-Setup scheduled cleanup in your console kernel:
+The `snapshot:prune` command deletes every snapshot in the `snapshots` table created more than `retention.days` days ago. When `retention.enabled` is `false`, the command does nothing unless you pass `--days` explicitly.
+
+Pruning never runs on its own. To apply the retention automatically, schedule the command:
 
 ```php
-// app/Console/Kernel.php
+// routes/console.php (Laravel 11+)
+use Illuminate\Support\Facades\Schedule;
+
+Schedule::command('snapshot:prune')->daily();
+```
+
+```php
+// app/Console/Kernel.php (older applications)
 protected function schedule(Schedule $schedule)
 {
-    $schedule->command('snapshot:cleanup')->daily();
+    $schedule->command('snapshot:prune')->daily();
 }
 ```
+
+Preview what would be deleted with `php artisan snapshot:prune --dry-run`. See [Console Commands](Console-Commands) for all options.
+
+> Retention only applies to snapshots stored in the database (`snapshots` table). Snapshots kept by the `file` or `array` drivers are not pruned.
 
 ## Automatic Snapshots
 
@@ -288,6 +301,35 @@ Always exclude sensitive fields:
         'social_security_number',
         'bank_account',
     ],
+],
+```
+
+### Encrypted and Masked Fields
+
+To keep a sensitive field in snapshots without storing it in clear, encrypt or mask it per model:
+
+```php
+'sensitive' => [
+    'mask' => '********',   // Value stored in place of masked fields
+    'models' => [
+        'App\Models\User' => [
+            'encrypt' => ['phone', 'birth_date'],  // Encrypted with APP_KEY, decrypted on restore
+            'mask' => ['national_id'],             // Replaced by the mask, never restored
+        ],
+    ],
+],
+```
+
+Models using `HasSnapshots` can declare the same lists with the `$snapshotEncrypted` and `$snapshotMasked` properties. See [Advanced Usage](Advanced-Usage#sensitive-fields-encryption-and-masking) for details.
+
+### Request Metadata
+
+Snapshots stored in the database record the IP address and user agent of the current request. Turn this off, for example for GDPR compliance:
+
+```php
+'metadata' => [
+    'capture_ip_address' => true,   // Set to false to store null instead
+    'capture_user_agent' => true,   // Set to false to store null instead
 ],
 ```
 
