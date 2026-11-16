@@ -288,19 +288,72 @@ $latestSnapshot = $user->snapshots()->first();
 $diff = $user->compareWithSnapshot($latestSnapshot->id);
 ```
 
-##### `restoreFromSnapshot(int $snapshotId): bool`
+##### `restoreFromSnapshot(int|string $snapshotId, array $options = []): bool`
 
-Restore model to the state from a specific snapshot. Encrypted fields are decrypted before being written back; masked fields are skipped and keep their current value.
+Restore model to the state from a specific snapshot. Encrypted fields are decrypted before being written back; masked fields are skipped and keep their current value. Only fillable attributes are written; the others are listed in the restore report.
 
 **Parameters:**
-- `$snapshotId` - ID of snapshot to restore from
+- `$snapshotId` - ID or label of the snapshot to restore from
+- `$options` - Optional restore options:
+  - `only` (array) - Restore only these attributes
+  - `except` (array) - Restore every attribute except these
+  - `dry_run` (bool) - Build the restore report without changing or saving the model
 
-**Returns:** True if restoration successful
+**Returns:** True if restoration successful (with `dry_run`, true when the snapshot has attributes to restore)
+
+**Throws:** `InvalidArgumentException` when the snapshot is not found or an option is unknown or invalid
 
 **Example:**
 ```php
 $success = $user->restoreFromSnapshot($snapshotId);
+
+// Partial restore
+$user->restoreFromSnapshot('before-change', ['only' => ['name', 'email']]);
+$user->restoreFromSnapshot('before-change', ['except' => ['status']]);
+
+// Dry run: nothing is changed, the report tells what would be restored
+$user->restoreFromSnapshot('before-change', ['dry_run' => true]);
+$report = $user->getLastSnapshotRestoreReport();
 ```
+
+##### `restoreAsNew(int|string $snapshotId, array $options = []): static`
+
+Create a new model from a snapshot of this model. The current model is not changed. The primary key and the `created_at` / `updated_at` columns of the snapshot are not copied, so the new model gets its own key and timestamps.
+
+**Parameters:**
+- `$snapshotId` - ID or label of the snapshot to copy
+- `$options` - Same options as `restoreFromSnapshot()`; with `dry_run` the new model is returned without being saved
+
+**Returns:** The new model instance
+
+**Throws:** `InvalidArgumentException` when the snapshot is not found, has no attributes, or an option is unknown or invalid
+
+**Example:**
+```php
+$copy = $order->restoreAsNew('before-discount');
+$draft = $order->restoreAsNew('before-discount', ['except' => ['reference'], 'dry_run' => true]);
+```
+
+##### `getLastSnapshotRestoreReport(): ?array`
+
+Get the report of the last `restoreFromSnapshot()` or `restoreAsNew()` call on this model (also available on the copy returned by `restoreAsNew()`). Returns `null` before any restore.
+
+**Returns:**
+```php
+[
+    'snapshot_id' => 12,
+    'mode' => 'update',          // 'update' or 'copy'
+    'dry_run' => false,
+    'restored' => ['name', 'email'],
+    'ignored' => [
+        'status' => 'filtered',      // left out by only / except
+        'national_id' => 'masked',   // masked field, value not stored
+        'id' => 'not_fillable',      // not mass assignable on the model
+    ],
+]
+```
+
+Ignore reasons are `filtered`, `masked`, `primary_key` and `timestamp` (copies only) and `not_fillable`.
 
 #### Configuration Methods
 

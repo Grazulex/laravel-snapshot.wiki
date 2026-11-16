@@ -675,7 +675,7 @@ How the package reads protected snapshots:
 
 | Operation | Encrypted fields | Masked fields |
 |-----------|------------------|---------------|
-| `restoreFromSnapshot()` / `snapshot:restore` | Decrypted and restored | Skipped, current value kept |
+| `restoreFromSnapshot()` / `restoreAsNew()` / `snapshot:restore` | Decrypted and restored | Skipped (reported as `masked`), current value kept |
 | `Snapshot::diff()` / `compareWithSnapshot()` | Compared (and returned) decrypted | Compared as the mask |
 | `changed_fields` metadata | Compared decrypted | Never reported as changed |
 | `Snapshot::load()`, timelines, reports | Returned as stored (ciphertext) | Returned as the mask |

@@ -331,6 +331,50 @@ if ($restored) {
 }
 ```
 
+Only fillable attributes are written back. Attributes that are skipped (not fillable, masked, or filtered out) are listed in the restore report:
+
+```php
+$report = $user->getLastSnapshotRestoreReport();
+
+$report['restored']; // ['name', 'email']
+$report['ignored'];  // ['id' => 'not_fillable', 'national_id' => 'masked']
+```
+
+### Partial Restore
+
+```php
+// Restore only some attributes
+$user->restoreFromSnapshot('before-change', ['only' => ['name', 'email']]);
+
+// Restore everything except some attributes
+$user->restoreFromSnapshot('before-change', ['except' => ['status']]);
+```
+
+### Dry Run
+
+A dry run builds the restore report without changing or saving the model:
+
+```php
+$user->restoreFromSnapshot('before-change', ['dry_run' => true]);
+
+foreach ($user->getLastSnapshotRestoreReport()['ignored'] as $field => $reason) {
+    echo "{$field} would be skipped ({$reason})\n";
+}
+```
+
+### Restore as a Copy
+
+`restoreAsNew()` creates a new model from a snapshot and leaves the current model untouched. The snapshot's primary key and `created_at` / `updated_at` are not copied.
+
+```php
+$copy = $user->restoreAsNew('before-change');
+
+// Partial copy, not saved
+$draft = $user->restoreAsNew('before-change', ['only' => ['name'], 'dry_run' => true]);
+$draft->email = 'new@example.com';
+$draft->save();
+```
+
 ## Practical Example: Order Processing
 
 Here's a complete example showing snapshot usage during order processing:
