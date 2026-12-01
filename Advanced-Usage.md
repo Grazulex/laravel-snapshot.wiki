@@ -262,6 +262,8 @@ class Order extends Model
 
 ### Global Serialization Hooks
 
+Hooks registered with `Snapshot::beforeSerialization()` and `Snapshot::afterSerialization()` run every time a value is serialized by `Snapshot::serializeModel()`: manual, automatic and scheduled snapshots, and the current state used by `compareWithSnapshot()`.
+
 ```php
 // In a service provider
 use Grazulex\LaravelSnapshot\Snapshot;
@@ -287,6 +289,14 @@ public function boot()
     });
 }
 ```
+
+Rules:
+
+- `beforeSerialization($model)` may return a replacement value. Returning `null` keeps the current value. Return a clone (`clone $model`) rather than changing the model itself: changes made to the instance are kept on your real model. The snapshot record (`model_type`, `model_id`) always refers to the original model.
+- `afterSerialization($model, array $data)` receives the value that was serialized and the data array, and must return the data array to store. A non-array return value is ignored.
+- Hooks run in registration order. Each `beforeSerialization` hook receives the value returned by the previous one.
+- `Snapshot::flushSerializationHooks()` removes every registered hook (useful in tests, since hooks are stored statically).
+- Encryption and masking of sensitive fields happen during serialization, before the `afterSerialization` hooks run. Values you add in an `afterSerialization` hook are stored as is.
 
 ## Event-Driven Architecture
 
@@ -332,6 +342,25 @@ class SnapshotEventListener
     }
 }
 ```
+
+Register the listener methods, for example in the `boot()` method of a service provider:
+
+```php
+use Illuminate\Support\Facades\Event;
+
+Event::listen(SnapshotCreated::class, [SnapshotEventListener::class, 'handleSnapshotCreated']);
+Event::listen(SnapshotDeleted::class, [SnapshotEventListener::class, 'handleSnapshotDeleted']);
+```
+
+Available events (namespace `Grazulex\LaravelSnapshot\Events`):
+
+| Event | Dispatched when | Properties |
+|-------|-----------------|------------|
+| `SnapshotCreated` | after `Snapshot::save()`, `Snapshot::auto()`, `Snapshot::scheduled()` (and therefore `$model->snapshot()`, automatic snapshots and the scheduling command) | `label`, `modelType`, `modelId` (`null` for non-model values), `eventType`, `data` |
+| `SnapshotDeleted` | after `Snapshot::delete()` removed a snapshot (not when the label did not exist) | `label` |
+| `SnapshotRestored` | after `restoreFromSnapshot()` or `restoreAsNew()` saved the model (not for dry runs) | `model` (the copy for `restoreAsNew()`), `snapshotId`, `report` |
+
+Bulk deletions made by `Snapshot::clear()`, `snapshot:clear` and `snapshot:prune` do not dispatch `SnapshotDeleted`.
 
 ### Async Snapshot Processing
 

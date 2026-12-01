@@ -498,18 +498,28 @@ SNAPSHOT_DEBUG=true
 ```php
 // Add to AppServiceProvider
 use Grazulex\LaravelSnapshot\Events\SnapshotCreated;
+use Grazulex\LaravelSnapshot\Events\SnapshotDeleted;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 
 public function boot()
 {
-    Event::listen(SnapshotCreated::class, function ($event) {
+    Event::listen(SnapshotCreated::class, function (SnapshotCreated $event) {
         Log::info('Snapshot created', [
             'label' => $event->label,
             'model' => $event->modelType,
             'id' => $event->modelId,
+            'event' => $event->eventType,
         ]);
+    });
+
+    Event::listen(SnapshotDeleted::class, function (SnapshotDeleted $event) {
+        Log::info('Snapshot deleted', ['label' => $event->label]);
     });
 }
 ```
+
+`SnapshotDeleted` is only dispatched by `Snapshot::delete()`. Bulk deletions (`Snapshot::clear()`, `snapshot:clear`, `snapshot:prune`) do not dispatch it. If a listener is never called, check that the snapshot was created through `Snapshot::save()`, `Snapshot::auto()`, `Snapshot::scheduled()` or `$model->snapshot()`: writing `ModelSnapshot` records directly bypasses the events.
 
 ### Check Package Version
 

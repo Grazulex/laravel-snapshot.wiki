@@ -112,6 +112,8 @@ Delete a snapshot by label.
 
 **Returns:** True if deleted successfully, false otherwise
 
+Dispatches the [`SnapshotDeleted`](#snapshotdeleted) event when a snapshot was deleted.
+
 **Example:**
 ```php
 $deleted = Snapshot::delete('old-snapshot');
@@ -119,7 +121,7 @@ $deleted = Snapshot::delete('old-snapshot');
 
 ##### `clear(string $modelType = null): int`
 
-Delete multiple snapshots with optional filtering.
+Delete multiple snapshots with optional filtering. Does not dispatch `SnapshotDeleted`.
 
 **Parameters:**
 - `$modelType` - Optional model class to filter by
@@ -200,6 +202,27 @@ Return the attributes of serialized snapshot data that can be written back to a 
 ```php
 $user->fill(Snapshot::restorableAttributes($snapshot->data));
 ```
+
+##### `beforeSerialization(callable $callback): void`
+
+Register a hook called with the value before it is serialized into a snapshot. The hook may return a replacement value (for example a prepared clone of the model); returning `null` keeps the current value. See [Global Serialization Hooks](Advanced-Usage#global-serialization-hooks).
+
+##### `afterSerialization(callable $callback): void`
+
+Register a hook called with the value and the serialized data array. The hook must return the data array to store; a non-array return value is ignored.
+
+**Example:**
+```php
+Snapshot::afterSerialization(function ($model, array $data): array {
+    $data['metadata']['environment'] = app()->environment();
+
+    return $data;
+});
+```
+
+##### `flushSerializationHooks(): void`
+
+Remove every hook registered with `beforeSerialization()` and `afterSerialization()`.
 
 ## HasSnapshots Trait
 
@@ -544,32 +567,44 @@ $stats = Snapshot::stats($user)
 
 ## Events
 
-Laravel Snapshot dispatches several events:
+Laravel Snapshot dispatches the following events, all in the `Grazulex\LaravelSnapshot\Events` namespace. Their properties are public and read-only.
 
 ### SnapshotCreated
 
-Fired when a snapshot is created.
+Fired after a snapshot is saved by `Snapshot::save()`, `Snapshot::auto()` or `Snapshot::scheduled()` (this includes `$model->snapshot()`, automatic snapshots and `snapshot:schedule`).
 
 **Properties:**
 - `$label` - Snapshot label
-- `$modelType` - Model class name
-- `$modelId` - Model ID
-- `$eventType` - Event type that triggered snapshot
+- `$modelType` - Model class name (for a non-model value: its class, `array`, or its PHP type)
+- `$modelId` - Model ID (`null` for non-model values)
+- `$eventType` - Event type that triggered snapshot (`manual`, `scheduled`, `created`, `updated`, `deleted`, ...)
+- `$data` - Serialized snapshot data, as stored
 
 ### SnapshotDeleted
 
-Fired when a snapshot is deleted.
+Fired when `Snapshot::delete()` deleted a snapshot. Not fired when the label did not exist, nor for bulk deletions (`Snapshot::clear()`, `snapshot:clear`, `snapshot:prune`).
 
 **Properties:**
 - `$label` - Deleted snapshot label
 
 ### SnapshotRestored
 
-Fired when a model is restored from snapshot.
+Fired when a model is restored from snapshot and saved by `restoreFromSnapshot()` or `restoreAsNew()`. Not fired for dry runs.
 
 **Properties:**
-- `$model` - Restored model instance
+- `$model` - Restored model instance (the new copy for `restoreAsNew()`)
 - `$snapshotId` - Source snapshot ID
+- `$report` - Restore report, same shape as `getLastSnapshotRestoreReport()`
+
+**Example:**
+```php
+use Grazulex\LaravelSnapshot\Events\SnapshotCreated;
+use Illuminate\Support\Facades\Event;
+
+Event::listen(SnapshotCreated::class, function (SnapshotCreated $event) {
+    logger()->info('Snapshot created', ['label' => $event->label, 'model' => $event->modelType]);
+});
+```
 
 ## Exceptions
 
